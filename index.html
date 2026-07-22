@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Check Reconciliation Tool</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f0f2f5;
+            color: #1a1a2e;
+            min-height: 100vh;
+        }
+        .header {
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            color: white;
+            padding: 24px;
+            text-align: center;
+        }
+        .header h1 { font-size: 24px; font-weight: 600; }
+        .header p { font-size: 14px; opacity: 0.7; margin-top: 4px; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+        .upload-section {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .upload-card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+            border: 2px dashed #d1d5db;
+            transition: border-color 0.2s;
+        }
+        .upload-card:hover { border-color: #6366f1; }
+        .upload-card.loaded { border-color: #10b981; border-style: solid; }
+        .upload-card h3 {
+            font-size: 13px; color: #6b7280; margin-bottom: 10px;
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .upload-card .file-name { font-size: 13px; color: #10b981; margin-top: 8px; font-weight: 500; }
+        input[type="file"] { font-size: 14px; }
+
+        .btn-row { text-align: center; margin-bottom: 24px; }
+        .btn {
+            padding: 12px 36px;
+            background: #6366f1;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 15px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .btn:hover { background: #4f46e5; }
+        .btn:disabled { background: #c7d2fe; cursor: not-allowed; }
+
+        .slip-info {
+            background: white;
+            border-radius: 10px;
+            padding: 14px 20px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+            margin-bottom: 16px;
+            display: flex;
+            gap: 32px;
+            flex-wrap: wrap;
+            font-size: 14px;
+        }
+        .slip-info span { color: #6b7280; }
+        .slip-info strong { color: #1a1a2e; }
+
+        .summary {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        .summary-card {
+            padding: 16px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        .summary-card .count { font-size: 28px; font-weight: 700; }
+        .summary-card .label {
+            font-size: 11px; margin-top: 2px;
+            text-transform: uppercase; letter-spacing: 0.5px;
+        }
+        .sc-total { background: #e0e7ff; color: #3730a3; }
+        .sc-matched { background: #d1fae5; color: #065f46; }
+        .sc-bounced { background: #fee2e2; color: #991b1b; }
+        .sc-missing { background: #fef3c7; color: #92400e; }
+
+        .results-card {
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+        .results-card h2 {
+            padding: 16px 20px;
+            font-size: 16px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; }
+        th {
+            padding: 10px 16px;
+            text-align: left;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            color: #94a3b8;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            white-space: nowrap;
+        }
+        td {
+            padding: 12px 16px;
+            font-size: 14px;
+            border-bottom: 1px solid #f1f5f9;
+        }
+        tr:last-child td { border-bottom: none; }
+        tr:hover td { background: #f8fafc; }
+        .amount {
+            text-align: right;
+            font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+            font-size: 13px;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 99px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+        }
+        .status-matched { background: #d1fae5; color: #065f46; }
+        .status-bounced { background: #fee2e2; color: #991b1b; }
+        .status-not-found { background: #fef3c7; color: #92400e; }
+        .status-mismatch { background: #fce7f3; color: #9d174d; }
+        .bounce-reason {
+            display: block;
+            font-size: 11px;
+            color: #ef4444;
+            margin-top: 3px;
+        }
+
+        .alert {
+            padding: 14px 18px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 14px;
+        }
+        .alert-error { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+        .alert-warn { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+        .alert-info { background: #dbeafe; color: #1e40af; border: 1px solid #bfdbfe; }
+
+        .debug-section { margin-top: 20px; }
+        .debug-toggle {
+            background: none;
+            border: 1px solid #d1d5db;
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 13px;
+            color: #6b7280;
+        }
+        .debug-toggle:hover { background: #f9fafb; }
+        .debug-content {
+            display: none;
+            margin-top: 12px;
+            background: #1e293b;
+            color: #e2e8f0;
+            padding: 16px;
+            border-radius: 8px;
+            font-family: 'SF Mono', 'Consolas', monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .debug-content.show { display: block; }
+
+        #loading {
+            display: none;
+            text-align: center;
+            padding: 40px;
+            color: #6b7280;
+        }
+        .spinner {
+            display: inline-block;
+            width: 24px;
+            height: 24px;
+            border: 3px solid #e2e8f0;
+            border-top-color: #6366f1;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        @media (max-width: 768px) {
+            .upload-section { grid-template-columns: 1fr; }
+            .summary { grid-template-columns: repeat(2, 1fr); }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Check Reconciliation Tool</h1>
+        <p>Match deposit slip checks against bank statement</p>
+    </div>
+
+    <div class="container">
+        <div class="upload-section">
+            <div class="upload-card" id="pdfCard">
+                <h3>PDF &mdash; Check Deposit Slip</h3>
+                <input type="file" id="pdfInput" accept=".pdf">
+                <div class="file-name" id="pdfFileName"></div>
+            </div>
+            <div class="upload-card" id="csvCard">
+                <h3>CSV &mdash; Bank Statement</h3>
+                <input type="file" id="csvInput" accept=".csv">
+                <div class="file-name" id="csvFileName"></div>
+            </div>
+        </div>
+
+        <div class="btn-row">
+            <button class="btn" id="reconcileBtn" disabled>Reconcile Checks</button>
+        </div>
+
+        <div id="loading">
+            <div class="spinner"></div>
+            <p id="loadingMsg" style="margin-top: 12px;">Processing files...</p>
+        </div>
+
+        <div id="alertArea"></div>
+        <div id="resultsArea"></div>
+    </div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+let pdfFile = null, csvFile = null;
+
+const pdfInput     = document.getElementById('pdfInput');
+const csvInput     = document.getElementById('csvInput');
+const reconcileBtn = document.getElementById('reconcileBtn');
+const loading      = document.getElementById('loading');
+const loadingMsg   = document.getElementById('loadingMsg');
+const alertArea    = document.getElementById('alertArea');
+const resultsArea  = document.getElementById('resultsArea');
+
+pdfInput.addEventListener('change', e => {
+    pdfFile = e.target.files[0] || null;
+    document.getElementById('pdfFileName').textContent = pdfFile ? pdfFile.name : '';
+    document.getElementById('pdfCard').classList.toggle('loaded', !!pdfFile);
+    updateBtn();
+});
+csvInput.addEventListener('change', e => {
+    csvFile = e.target.files[0] || null;
+    document.getElementById('csvFileName').textContent = csvFile ? csvFile.name : '';
+    document.getElementById('csvCard').classList.toggle('loaded', !!csvFile);
+    updateBtn();
+});
+
+function updateBtn() { reconcileBtn.disabled = !(pdfFile && csvFile); }
+reconcileBtn.addEventListener('click', runReconciliation);
+
+function setLoading(msg) { loadingMsg.textContent = msg; }
+
+/* ── helpers ── */
+
+function cleanExcelValue(val) {
+    if (val == null) return '';
+    val = String(val).trim();
+    if (val.startsWith('="') && val.endsWith('"')) return val.slice(2, -1);
+    return val;
+}
+
+function parseAmount(val) {
+    if (!val) return 0;
+    val = cleanExcelValue(val).replace(/[",\s]/g, '');
+    return parseFloat(val) || 0;
+}
+
+function formatAmount(n) {
+    return n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function stripLeadingZeros(s) { return s.replace(/^0+/, '') || '0'; }
+
+function escapeHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function normalizeRowText(text) {
+    text = text.replace(/(\d),\s+(\d)/g, '$1,$2');
+    text = text.replace(/(\d{2})\s*-\s*(\d{2})\s*-\s*(\d{4})/g, '$1-$2-$3');
+    text = text.replace(/(\d)\.\s+(\d)/g, '$1.$2');
+    return text;
+}
+
+/* ── PDF extraction (text or OCR) ── */
+
+async function extractChecksFromPDF(file) {
+    const arrayBuffer = await file.arrayBuffer();
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const allChecks = [];
+    const debugLines = [];
+    const slipInfo = {};
+
+    for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const tc = await page.getTextContent();
+        const vp = page.getViewport({ scale: 1 });
+
+        debugLines.push('=== Page ' + p + ' | ' + Math.round(vp.width) + 'x' + Math.round(vp.height) + ' ===');
+
+        const textItems = tc.items.filter(i => i.str.trim());
+        debugLines.push('Text items found: ' + textItems.length);
+
+        let ocrText = '';
+
+        if (textItems.length > 5) {
+            /* ─── TEXT-BASED PDF ─── */
+            debugLines.push('Mode: text extraction');
+            const items = textItems.map(i => ({
+                str: i.str.trim(), x: i.transform[4], y: i.transform[5]
+            }));
+
+            const tolerance = 10;
+            const yBuckets = [];
+            for (const item of items) {
+                let placed = false;
+                for (const b of yBuckets) {
+                    if (Math.abs(item.y - b.y) <= tolerance) {
+                        b.items.push(item);
+                        b.y = (b.y * (b.items.length - 1) + item.y) / b.items.length;
+                        placed = true; break;
+                    }
+                }
+                if (!placed) yBuckets.push({ y: item.y, items: [item] });
+            }
+            yBuckets.sort((a, b) => b.y - a.y);
+            const rows = yBuckets.map(b => {
+                b.items.sort((a, b) => a.x - b.x);
+                return b.items.map(i => i.str).join(' ');
+            });
+
+            ocrText = rows.join('\n');
+            rows.forEach((r, i) => debugLines.push('Row ' + (i+1) + ': ' + r));
+
+        } else {
+            /* ─── IMAGE-BASED PDF → OCR ─── */
+            debugLines.push('Mode: OCR (image-based PDF)');
+            setLoading('Rendering PDF page ' + p + ' for OCR...');
+
+            const scale = 3;
+            const renderVp = page.getViewport({ scale });
+            const canvas = document.createElement('canvas');
+            canvas.width = renderVp.width;
+            canvas.height = renderVp.height;
+            await page.render({
+                canvasContext: canvas.getContext('2d'),
+                viewport: renderVp
+            }).promise;
+
+            // Crop to left half (Bank Copy)
+            const half = document.createElement('canvas');
+            half.width = Math.floor(canvas.width / 2);
+            half.height = canvas.height;
+            half.getContext('2d').drawImage(
+                canvas, 0, 0, half.width, canvas.height,
+                0, 0, half.width, half.height
+            );
+
+            debugLines.push('Canvas: ' + half.width + 'x' + half.height);
+            setLoading('Running OCR — this may take 15-30 seconds...');
+
+            const worker = await Tesseract.createWorker('eng');
+            const ret = await worker.recognize(half);
+            ocrText = ret.data.text;
+            await worker.terminate();
+
+            debugLines.push('--- OCR output ---');
+            debugLines.push(ocrText);
+            debugLines.push('--- end OCR ---');
+        }
+
+        /* ─── Parse the text (works for both modes) ─── */
+        const lines = ocrText.split('\n').map(l => {
+            l = l.replace(/[|\[\]{}]/g, ' '); // OCR reads table grid lines as |, [, ] etc.
+            l = l.replace(/\s+/g, ' ');        // collapse multiple spaces
+            return normalizeRowText(l.trim());
+        }).filter(l => l);
+
+        for (const line of lines) {
+            const m = line.match(
+                /(\d+)\s*\.?\s+(.+?)\s+(\d+)\s+(\d{2}-\d{2}-\d{4})\s+([\d,]+\.\d{2})/
+            );
+            if (m && parseInt(m[1]) >= 1 && parseInt(m[1]) <= 50) {
+                allChecks.push({
+                    sr: parseInt(m[1]),
+                    description: m[2].trim(),
+                    chqNo: m[3],
+                    chqDate: m[4],
+                    amount: parseFloat(m[5].replace(/,/g, ''))
+                });
+            }
+
+            const sm = line.match(/Slip\s*No\s*[.:]*\s*(\d+)/i);
+            if (sm) slipInfo.slipNo = sm[1];
+            const dm = line.match(/Date\s*[.:]*\s*(\d{2}-\d{2}-\d{4})/i);
+            if (dm) slipInfo.date = dm[1];
+            const am = line.match(/Amount\s*[.:]*\s*([\d,.]+)/i);
+            if (am) slipInfo.totalAmount = am[1];
+        }
+
+        // Fallback: just look for chqNo + date + amount anywhere in a line
+        if (allChecks.length === 0) {
+            debugLines.push('Primary regex found 0 — trying flexible fallback');
+            let sr = 0;
+            for (const line of lines) {
+                const fm = line.match(/(\d{2,})\s+(\d{2}-\d{2}-\d{4})\s+([\d,]+\.\d{2})/);
+                if (fm && fm[1].length <= 8) {
+                    sr++;
+                    allChecks.push({
+                        sr,
+                        description: '',
+                        chqNo: fm[1],
+                        chqDate: fm[2],
+                        amount: parseFloat(fm[3].replace(/,/g, ''))
+                    });
+                }
+            }
+            debugLines.push('Flexible fallback found: ' + allChecks.length);
+        }
+    }
+
+    debugLines.push('=== Raw checks: ' + allChecks.length + ' ===');
+
+    const seen = new Set();
+    const unique = allChecks.filter(c => {
+        const key = c.chqNo + '_' + c.amount;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+    debugLines.push('After dedup: ' + unique.length);
+
+    return { checks: unique, slipInfo, rawRows: debugLines };
+}
+
+/* ── CSV parsing ── */
+
+function parseCSVData(text) {
+    const result = Papa.parse(text, { skipEmptyLines: true });
+    const rows = result.data;
+
+    let headerIdx = -1;
+    for (let i = 0; i < rows.length; i++) {
+        const s = rows[i].join(' ').toLowerCase();
+        if (s.includes('txn date') && s.includes('cheque')) { headerIdx = i; break; }
+    }
+    if (headerIdx === -1) throw new Error('Could not find header row in CSV (expected "Txn Date" + "Cheque").');
+
+    return rows.slice(headerIdx + 1)
+        .map(r => {
+            const txnDate = cleanExcelValue(r[0]);
+            if (!txnDate) return null;
+            return {
+                txnDate,
+                valueDate:  cleanExcelValue(r[1]),
+                chequeNo:   cleanExcelValue(r[2]),
+                description:cleanExcelValue(r[3]),
+                branchCode: cleanExcelValue(r[4]),
+                debit:      parseAmount(r[5]),
+                credit:     parseAmount(r[6]),
+                balance:    cleanExcelValue(r[7])
+            };
+        })
+        .filter(Boolean);
+}
+
+/* ── reconciliation (single unified list) ── */
+
+function reconcile(pdfChecks, csvEntries) {
+    const results = [];
+    const usedChqNos = new Set();
+
+    // 1. PDF checks matched against CSV
+    for (const check of pdfChecks) {
+        const chqNo = stripLeadingZeros(check.chqNo);
+        usedChqNos.add(chqNo);
+
+        const matches = csvEntries.filter(e => {
+            const n = stripLeadingZeros(e.chequeNo);
+            return n === chqNo && n !== '0';
+        });
+
+        const creditEntry = matches.find(m => m.credit > 0 && m.description.toLowerCase().includes('by clg'));
+        const bounceEntry = matches.find(m => m.debit > 0 && m.description.toLowerCase().includes('chq return'));
+        const chargeEntry = matches.find(m => m.debit > 0 && m.description.toLowerCase().includes('chq rtn chgs'));
+
+        let status, statusClass;
+        if (!creditEntry) {
+            status = 'Not Found'; statusClass = 'status-not-found';
+        } else if (bounceEntry) {
+            status = 'Returned'; statusClass = 'status-bounced';
+        } else if (Math.abs(creditEntry.credit - check.amount) > 0.50) {
+            status = 'Amount Mismatch'; statusClass = 'status-mismatch';
+        } else {
+            status = 'Matched'; statusClass = 'status-matched';
+        }
+
+        let bounceReason = '';
+        if (bounceEntry) {
+            const rm = bounceEntry.description.match(/chq return\s*-\s*(.+)/i);
+            bounceReason = rm ? rm[1].trim() : 'Unknown reason';
+        }
+
+        results.push({
+            description: check.description,
+            chqNo: check.chqNo,
+            amount: creditEntry ? creditEntry.credit : check.amount,
+            bankDate: creditEntry ? creditEntry.valueDate : '',
+            status, statusClass,
+            bounceReason,
+            returnDate: bounceEntry ? (bounceEntry.valueDate || bounceEntry.txnDate) : '',
+            returnCharges: chargeEntry ? chargeEntry.debit : 0
+        });
+    }
+
+    // 2. Returned checks in CSV that are NOT in the PDF
+    const returnEntries = csvEntries.filter(e =>
+        e.debit > 0 && e.description.toLowerCase().includes('chq return')
+    );
+
+    for (const ret of returnEntries) {
+        const chqNo = stripLeadingZeros(ret.chequeNo);
+        if (chqNo === '0' || usedChqNos.has(chqNo)) continue;
+
+        const creditEntry = csvEntries.find(e =>
+            stripLeadingZeros(e.chequeNo) === chqNo &&
+            e.credit > 0 && e.description.toLowerCase().includes('by clg')
+        );
+        const chargeEntry = csvEntries.find(e =>
+            stripLeadingZeros(e.chequeNo) === chqNo &&
+            e.debit > 0 && e.description.toLowerCase().includes('chq rtn chgs')
+        );
+
+        const rm = ret.description.match(/chq return\s*-\s*(.+)/i);
+        const reason = rm ? rm[1].trim() : 'Unknown';
+
+        let party = '';
+        if (creditEntry) {
+            const pm = creditEntry.description.match(/,\s*(.+)$/);
+            if (pm) party = pm[1].trim();
+        }
+
+        results.push({
+            description: party,
+            chqNo: ret.chequeNo,
+            amount: creditEntry ? creditEntry.credit : ret.debit,
+            bankDate: creditEntry ? creditEntry.valueDate : '',
+            status: 'Returned', statusClass: 'status-bounced',
+            bounceReason: reason,
+            returnDate: ret.valueDate || ret.txnDate,
+            returnCharges: chargeEntry ? chargeEntry.debit : 0
+        });
+    }
+
+    return results;
+}
+
+/* ── render ── */
+
+function renderResults(results, slipInfo, rawRows) {
+    const matched  = results.filter(r => r.status === 'Matched').length;
+    const returned = results.filter(r => r.status === 'Returned').length;
+    const notFound = results.filter(r => r.status === 'Not Found').length;
+    const mismatch = results.filter(r => r.status === 'Amount Mismatch').length;
+    const total    = results.length;
+
+    let h = '';
+
+    if (slipInfo.slipNo || slipInfo.date || slipInfo.totalAmount) {
+        h += '<div class="slip-info">';
+        if (slipInfo.slipNo) h += '<div><span>Slip No:</span> <strong>' + slipInfo.slipNo + '</strong></div>';
+        if (slipInfo.date)   h += '<div><span>Date:</span> <strong>' + slipInfo.date + '</strong></div>';
+        if (slipInfo.totalAmount) h += '<div><span>Total Amount:</span> <strong>Rs. ' + slipInfo.totalAmount + '</strong></div>';
+        h += '<div><span>Checks:</span> <strong>' + total + '</strong></div>';
+        h += '</div>';
+    }
+
+    h += '<div class="summary">'
+       + '<div class="summary-card sc-total"><div class="count">' + total + '</div><div class="label">Total Checks</div></div>'
+       + '<div class="summary-card sc-matched"><div class="count">' + matched + '</div><div class="label">Matched</div></div>'
+       + '<div class="summary-card sc-bounced"><div class="count">' + returned + '</div><div class="label">Returned</div></div>'
+       + '<div class="summary-card sc-missing"><div class="count">' + (notFound + mismatch) + '</div><div class="label">Issues</div></div>'
+       + '</div>';
+
+    h += '<div class="results-card"><h2>Reconciliation Results</h2><div class="table-wrap"><table>'
+       + '<thead><tr>'
+       + '<th>#</th><th>Party / Description</th><th>Chq No</th>'
+       + '<th class="amount">Amount</th><th>Bank Date</th>'
+       + '<th>Status</th><th>Return Date</th>'
+       + '<th class="amount">Return Charges</th><th>Return Reason</th>'
+       + '</tr></thead><tbody>';
+
+    results.forEach((r, i) => {
+        h += '<tr>'
+           + '<td>' + (i + 1) + '</td>'
+           + '<td>' + escapeHtml(r.description) + '</td>'
+           + '<td>' + escapeHtml(r.chqNo) + '</td>'
+           + '<td class="amount">' + formatAmount(r.amount) + '</td>'
+           + '<td>' + (r.bankDate || '&mdash;') + '</td>'
+           + '<td><span class="status-badge ' + r.statusClass + '">' + r.status + '</span></td>'
+           + '<td>' + (r.returnDate || '&mdash;') + '</td>'
+           + '<td class="amount">' + (r.returnCharges ? formatAmount(r.returnCharges) : '&mdash;') + '</td>'
+           + '<td>' + (r.bounceReason ? escapeHtml(r.bounceReason) : '&mdash;') + '</td>'
+           + '</tr>';
+    });
+
+    h += '</tbody></table></div></div>';
+
+    h += '<div class="debug-section">'
+       + '<button class="debug-toggle" onclick="this.nextElementSibling.classList.toggle(\'show\')">'
+       + 'Show / Hide Debug Log</button>'
+       + '<div class="debug-content">'
+       + escapeHtml(rawRows.join('\n'))
+       + '</div></div>';
+
+    resultsArea.innerHTML = h;
+}
+
+/* ── main ── */
+
+async function runReconciliation() {
+    alertArea.innerHTML = '';
+    resultsArea.innerHTML = '';
+    loading.style.display = 'block';
+    setLoading('Processing files...');
+    reconcileBtn.disabled = true;
+
+    try {
+        const pdfResult = await extractChecksFromPDF(pdfFile);
+
+        if (pdfResult.checks.length === 0) {
+            alertArea.innerHTML =
+                '<div class="alert alert-warn">No checks could be extracted from the PDF. See debug log below.</div>';
+            resultsArea.innerHTML =
+                '<div class="debug-section"><div class="debug-content show">'
+                + escapeHtml(pdfResult.rawRows.join('\n'))
+                + '</div></div>';
+            return;
+        }
+
+        setLoading('Parsing bank statement CSV...');
+        const csvText    = await csvFile.text();
+        const csvEntries = parseCSVData(csvText);
+
+        if (csvEntries.length === 0) {
+            alertArea.innerHTML = '<div class="alert alert-error">No data rows found in the CSV file.</div>';
+            return;
+        }
+
+        const results = reconcile(pdfResult.checks, csvEntries);
+        renderResults(results, pdfResult.slipInfo, pdfResult.rawRows);
+
+    } catch (err) {
+        alertArea.innerHTML = '<div class="alert alert-error">Error: ' + escapeHtml(err.message) + '</div>';
+        console.error(err);
+    } finally {
+        loading.style.display = 'none';
+        reconcileBtn.disabled = false;
+    }
+}
+</script>
+</body>
+</html>
